@@ -1,0 +1,92 @@
+--- a/flash-tool
++++ b/flash-tool
+@@ -21 +21 @@
+-TOOL_PATH="$(cd $(dirname $0); pwd)"
++TOOL_PATH="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
+@@ -83,11 +83,5 @@
+-    local cmd
+-    local need_spaces
+-
+-    cmd="$TOOL_PATH/tools/$SYSTEM/update$EXE 2>/dev/null"
+-    need_spaces=0
+-    if [[ "$1" == "bulkcmd" ]] || [[ "$1" == "tplcmd" ]]; then
+-       need_spaces=1
+-    fi
+-    cmd+=" $1"
+-    shift 1
+-
++    local operation="$1"
++    shift
++    local -a cmd
++    local arg
++    cmd=("$TOOL_PATH/tools/$SYSTEM/update$EXE" "$operation")
+@@ -95,2 +89,2 @@
+-        if [[ "$arg" =~ ' ' ]]; then
+-           cmd+=" \"     $arg\""
++        if [[ "$operation" == "bulkcmd" || "$operation" == "tplcmd" ]]; then
++            cmd+=("     $arg")
+@@ -98,5 +92 @@
+-           if [[ $need_spaces == 1 ]]; then
+-              cmd+=" \"     $arg\""
+-           else
+-              cmd+=" $arg"
+-           fi
++            cmd+=("$arg")
+@@ -107 +97,2 @@
+-    print_debug "\nCommand ->$CYAN $cmd $RESET"
++    update_status=0
++    print_debug "\nCommand ->$CYAN $operation $RESET"
+@@ -109 +100 @@
+-       update_return=`eval "$cmd"`
++        update_return=$("${cmd[@]}" 2>&1) || update_status=$?
+@@ -122,3 +112,0 @@
+-    local cmd
+-    local ret=0
+-
+@@ -126,6 +114 @@
+-
+-    if `echo $update_return | grep -q "ERR"`; then
+-       ret=1
+-    fi
+-
+-    return $ret
++    [[ "$update_status" == 0 ]] && ! printf '%s\n' "$update_return" | grep -q "ERR"
+@@ -139,0 +123 @@
++       printf '%s\n' "$update_return" >&2
+@@ -157 +141 @@
+-        check_file $target_img
++        check_file "$target_img"
+@@ -184 +168 @@
+-        check_file $password
++        check_file "$password"
+@@ -258 +242,2 @@
+-   if ! `echo $update_return | grep -iq firmware`; then
++   if [[ "$update_status" != 0 ]] || ! printf '%s\n' "$update_return" | grep -iq firmware; then
++      printf '%s\n' "$update_return" >&2
+@@ -307,0 +293,13 @@
++# Unpack image if image is given
++# ------------------------------
++echo -n "Unpacking image "
++return_value=$("$TOOL_PATH/tools/$SYSTEM/aml_image_v2_packer$EXE" -d "$target_img" "$tmp_dir" 2>&1)
++print_debug "\n$return_value"
++if [[ -z `echo $return_value|grep "Image unpack OK!"` ]]; then
++   printf '\n%s\n' "$return_value" >&2
++   echo -e $RED"[KO]"$RESET
++   cleanup
++   exit 1
++fi
++echo -e $GREEN"[OK]"$RESET
++print_debug ""
+@@ -434,12 +431,0 @@
+-# Unpack image if image is given
+-# ------------------------------
+-echo -n "Unpacking image "
+-return_value=`$TOOL_PATH/tools/$SYSTEM/aml_image_v2_packer$EXE -d $target_img $tmp_dir`
+-print_debug "\n$return_value"
+-if [[ -z `echo $return_value|grep "Image unpack OK!"` ]]; then
+-   echo -e $RED"[KO]"$RESET
+-   cleanup
+-   exit 1
+-fi
+-echo -e $GREEN"[OK]"$RESET
+-print_debug ""

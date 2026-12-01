@@ -12,6 +12,7 @@ fi
 VERSION="${VERSION:-1.0.0}"
 ARCH="$(uname -m)"
 OUT="$ROOT/dist"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $VERSION" >&2; exit 1; }
 STAGE="$OUT/stage"
 VENV="$ROOT/.venv"
 APP_NAME="Burning Tool.app"
@@ -32,12 +33,13 @@ trap cleanup EXIT
 "$VENV/bin/pip" install -q -r requirements.txt 'pyinstaller>=6.6'
 export PYTHONPATH="$ROOT"
 
-rm -rf "$OUT/Burning Tool" "$OUT/Burning Tool.app" "$STAGE" "$ROOT/build" "$OUT/$DMG"
+rm -rf "$OUT/Burning Tool" "$OUT/Burning Tool.app" "$STAGE" "$ROOT/build/pyinstaller" "$OUT/$DMG"
 mkdir -p "$STAGE" "$OUT"
 [[ -d "$MOUNT" ]] && diskutil eject "$MOUNT" >/dev/null 2>&1 || true
 
 "$VENV/bin/pyinstaller" --noconfirm --clean \
   --name "Burning Tool" --windowed \
+  --workpath "$ROOT/build/pyinstaller" \
   --icon "$ROOT/assets/ubt.icns" \
   --osx-bundle-identifier com.vsevolodvasin.usb-burning-tool \
   --add-data "$ROOT/assets:assets" \
@@ -48,19 +50,29 @@ mkdir -p "$STAGE" "$OUT"
   --hidden-import burn_tool \
   --hidden-import burn_tool.window \
   --hidden-import burn_tool.engine \
-  --collect-all PyQt6 \
   "$ROOT/scripts/run.py"
 
 PLIST="$OUT/Burning Tool.app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :NSHumanReadableCopyright Copyright (c) 2026" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Add :NSHumanReadableCopyright string Copyright (c) 2026" "$PLIST"
 
-cp -R "$OUT/Burning Tool.app" "$STAGE/"
+APP="$OUT/$APP_NAME"
+BACKEND="$APP/Contents/Resources/aml-flash-tool"
+"$ROOT/scripts/bundle_backend.sh" "$BACKEND"
+/usr/bin/codesign --force --sign - "$APP"
+/usr/bin/codesign --verify --deep --strict "$APP"
+
+cp -R "$APP" "$STAGE/"
 ln -sf /Applications "$STAGE/Applications"
 cp "$ROOT/scripts/Fix Gatekeeper.command" "$STAGE/"
 chmod +x "$STAGE/Fix Gatekeeper.command"
 
 hdiutil create -volname "$VOL" -srcfolder "$STAGE" -ov -fs HFS+ -format UDRW "$RW"
+if [[ "${DMG_FINDER_LAYOUT:-1}" == 0 ]]; then
+  hdiutil convert "$RW" -format UDZO -o "$OUT/$DMG"
+  echo "OK: $OUT/$DMG"
+  exit 0
+fi
 hdiutil attach -readwrite -noverify -noautoopen "$RW" >/dev/null
 for _ in $(seq 1 30); do
   [[ -d "$MOUNT/$APP_NAME" ]] && break

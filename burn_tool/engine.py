@@ -2,11 +2,13 @@
 
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 
 def image_part_sizes(img: Path) -> list[tuple[str, int]]:
-    data = img.read_bytes()[:65536]
+    with img.open("rb") as source:
+        data = source.read(65536)
     marker = data.find(b"_aml_dtb")
     if marker < 0:
         return []
@@ -41,7 +43,8 @@ def burn_percent(parts: list[tuple[str, int]], name: str, done: bool) -> int | N
 
 
 def partition_names(img: Path) -> list[str]:
-    blob = img.read_bytes()[:65536]
+    with img.open("rb") as source:
+        blob = source.read(65536)
     text = "".join(chr(b) if 32 <= b < 127 else "\n" for b in blob)
     found = []
     for token in (
@@ -70,19 +73,31 @@ def burn_cmd(
     password: str = "",
     parts: str = "all",
 ) -> list[str]:
-    root = Path("/usr/local/bin/aml-burn-tool")
-    if root.is_symlink():
-        base = root.resolve().parent
+    if getattr(sys, "frozen", False):
+        flash = Path(sys.executable).resolve().parents[1] / "Resources/aml-flash-tool/flash-tool"
+        if not flash.is_file():
+            raise RuntimeError("Bundled Khadas backend is missing. Reinstall Burning Tool from the DMG.")
     else:
-        base = Path.home() / "Downloads/khadas-utils/aml-flash-tool"
-    flash = base / "flash-tool"
-    if not flash.is_file():
-        raise RuntimeError("aml-burn-tool не установлен")
-    cmd = [str(flash), f"--img={image}", f"--parts={parts or 'all'}", "--soc=g12a"]
+        flash = Path(__file__).resolve().parents[1] / "build/aml-flash-tool/flash-tool"
+        if not flash.is_file():
+            root = Path("/usr/local/bin/aml-burn-tool")
+            base = (
+                root.resolve().parent
+                if root.is_symlink()
+                else Path.home() / "Downloads/khadas-utils/aml-flash-tool"
+            )
+            flash = base / "flash-tool"
+        if not flash.is_file():
+            raise RuntimeError("Khadas backend is missing. Run scripts/bundle_backend.sh build/aml-flash-tool.")
+    cmd = [
+        str(flash),
+        f"--img={image.absolute()}",
+        f"--parts={parts or 'all'}",
+        "--soc=g12a",
+        "--reset=y" if reset else "--reset=n",
+    ]
     if erase:
         cmd.append("--wipe")
-    if reset:
-        cmd.append("--reset=y")
     if password:
         cmd.append(f"--password={password}")
     return cmd

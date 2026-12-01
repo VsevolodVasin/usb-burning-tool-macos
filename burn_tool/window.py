@@ -281,9 +281,14 @@ class BurnWindow(QMainWindow):
             self.load_image(Path(path))
 
     def load_image(self, path: Path) -> None:
-        self.image = path
         try:
-            names = partition_names(self.image)
+            names = partition_names(path)
+            parts = image_part_sizes(path) if names else []
+        except PermissionError:
+            message = "Access denied. Import the image through File → Import image or move it to your home folder."
+            self.log_line(message)
+            QMessageBox.warning(self, "USB_Burning_Tool", message)
+            return
         except OSError as e:
             self.log_line(str(e))
             return
@@ -293,8 +298,9 @@ class BurnWindow(QMainWindow):
             self.st_ready.setText("Parse burning image fail")
             QMessageBox.warning(self, "USB_Burning_Tool", "Parse burning image fail")
             return
+        self.image = path
+        self._parts = parts
         self.btn_start.setEnabled(True)
-        self._parts = image_part_sizes(self.image)
         self._show_image()
         self.log_line(self.image.name)
 
@@ -372,10 +378,10 @@ class BurnWindow(QMainWindow):
         self.proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._on_out)
         self.proc.finished.connect(self._on_done)
-        # скрипт aml-burn-tool
         self.proc.start(cmd[0], cmd[1:])
         if not self.proc.waitForStarted(3000):
             self.log_line(self.proc.errorString())
+            self._clock.stop()
             self.proc = None
             self.btn_start.setText("Start")
 
